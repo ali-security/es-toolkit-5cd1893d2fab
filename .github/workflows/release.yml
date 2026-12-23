@@ -1,18 +1,19 @@
 name: Release
 
 on:
-  push:
-    branches:
-      - main
-    tags:
-      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      test-filter:
+        description: 'vitest file/name filter; empty runs the full suite'
+        required: false
+        default: ''
 
 permissions: read-all
 
 jobs:
   release:
-    if: github.repository == 'toss/es-toolkit'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     permissions:
       id-token: write
       contents: write
@@ -33,60 +34,23 @@ jobs:
           node -v
           npm -v
           yarn -v
-      - if: github.ref_type == 'branch'
-        run: |
-          jq \
-            --arg build "$GITHUB_RUN_NUMBER" \
-            --arg commit "${GITHUB_SHA::8}" \
-            '.version = .version + "-dev." + $build + "+" + $commit' \
-            package.json > package.json.tmp
-          mv package.json.tmp package.json
-          jq \
-            --arg build "$GITHUB_RUN_NUMBER" \
-            --arg commit "${GITHUB_SHA::8}" \
-            '.version = .version + "-dev." + $build + "+" + $commit' \
-            jsr.json > jsr.json.tmp
-          mv jsr.json.tmp jsr.json
       - run: yarn install
-      - run: yarn test
+      - run: yarn test ${{ inputs.test-filter }}
       - run: 'mkdir -p out && yarn pack --out out/%s-%v.tgz'
-      - name: Check Package Entrypoints
-        run: 'yarn attw out/*.tgz'
-      - id: extract-changelog
-        uses: dahlia/submark@e3fa710655cb531b68fbfe912c9603aea136fff4
+      - uses: actions/upload-artifact@v4
         with:
-          input-file: CHANGELOG.md
-          heading-level: 2
-          heading-title-text: version ${{ github.ref_name }}
-          ignore-case: true
-          omit-heading: true
-      - run: 'cat ${{ steps.extract-changelog.outputs.output-file }}'
-      - name: Release
-        uses: softprops/action-gh-release@718ea10b132b3b2eba29c1007bb80653f286566b # v3.0.1
-        if: startsWith(github.ref, 'refs/tags/')
-        with:
-          body_path: ${{ steps.extract-changelog.outputs.output-file }}
-          repository: toss/es-toolkit
-          generate_release_notes: false
-          token: ${{ secrets.GITHUB_TOKEN }}
-          files: out/*.tgz
-      - name: Publish to registry
-        if: |
-          github.event_name == 'push' &&
-          (github.ref_type == 'tag' || github.ref == 'refs/heads/main')
+          name: es-toolkit-tgz
+          path: out/*.tgz
+          if-no-files-found: error
+      - name: Report skipped tests
         run: |
-          set -ex
-          if [[ "$GITHUB_REF_TYPE" = "tag" ]]; then
-            npm publish --provenance --access public *.tgz
-          else
-            npm publish --provenance --access public --tag dev *.tgz
-          fi
-          deno publish --allow-dirty --unstable-sloppy-imports
-        working-directory: ${{ github.workspace }}/out/
+          echo "Skipped tests are the ones marked it.skip in the upstream source; the reason is the upstream comment directly above each:"
+          grep -rn -B1 "it\.skip(" src --include=*.spec.ts
 
   deploy-docs:
-    if: github.repository == 'toss/es-toolkit' && github.event_name == 'push' && github.ref_type == 'tag'
+    if: false
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0

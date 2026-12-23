@@ -1,8 +1,6 @@
 name: Broken link checker
 
 on:
-  schedule:
-    - cron: '0 5 * * 1-5'
   workflow_dispatch:
     inputs: { url: { description: 'URL to check', required: false, default: 'https://es-toolkit.dev' } }
 
